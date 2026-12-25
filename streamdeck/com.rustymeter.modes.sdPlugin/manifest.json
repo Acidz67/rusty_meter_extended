@@ -1,0 +1,63 @@
+{
+	"$schema": "https://schemas.elgato.com/streamdeck/plugins/manifest.json",
+	"Name": "RustyMeter",
+	"UUID": "com.rustymeter.modes",
+	"Version": "1.0.0.0",
+	"Author": "RustyMeter",
+	"Description": "Switch the multimeter mode in RustyMeter and see the active mode and live reading on your keys.",
+	"Category": "RustyMeter",
+	"CategoryIcon": "imgs/category",
+	"Icon": "imgs/plugin",
+	"CodePath": "bin/plugin.js",
+	"SDKVersion": 3,
+	"Software": {
+		"MinimumVersion": "7.1"
+	},
+	"OS": [
+		{
+			"Platform": "mac",
+			"MinimumVersion": "12"
+		},
+		{
+			"Platform": "windows",
+			"MinimumVersion": "10"
+		}
+	],
+	"Nodejs": {
+		"Version": "24"
+	},
+	"Actions": [
+		{
+			"Name": "Meter Mode",
+			"UUID": "com.rustymeter.modes.set",
+			"Icon": "imgs/set",
+			"Tooltip": "Switch the multimeter to one mode. The key lights up while that mode is active.",
+			"PropertyInspectorPath": "ui/set.html",
+			"Controllers": [
+				"Keypad"
+			],
+			"States": [
+				{
+					"Image": "imgs/key",
+					"TitleAlignment": "bottom"
+				}
+			]
+		},
+		{
+			"Name": "Next Mode",
+			"UUID": "com.rustymeter.modes.next",
+			"Icon": "imgs/next",
+			"Tooltip": "Step through the multimeter modes. The key shows the current mode.",
+			"PropertyInspectorPath": "ui/next.html",
+			"Controllers": [
+				"Keypad"
+			],
+			"States": [
+				{
+					"Image": "imgs/key",
+					"TitleAlignment": "bottom"
+				}
+			]
+		}
+	]
+}

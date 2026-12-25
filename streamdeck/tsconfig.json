@@ -1,0 +1,13 @@
+{
+	"compilerOptions": {
+		"target": "ES2023",
+		"lib": ["ES2023", "ESNext.Decorators", "ESNext.Disposable", "DOM"],
+		"types": ["node"],
+		"module": "ES2022",
+		"moduleResolution": "Bundler",
+		"strict": true,
+		"noImplicitOverride": true,
+		"skipLibCheck": true
+	},
+	"include": ["src/**/*.ts"]
+}

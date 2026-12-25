@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="en">
+	<head>
+		<meta charset="utf-8" />
+		<title>Meter Mode</title>
+		<link rel="stylesheet" href="inspector.css" />
+		<script src="inspector.js"></script>
+	</head>
+	<body>
+		<div class="row">
+			<label for="mode">Mode</label>
+			<select id="mode" data-setting="mode">
+				<option value="Vdc">Voltage DC</option>
+				<option value="Vac">Voltage AC</option>
+				<option value="Adc">Current DC</option>
+				<option value="Aac">Current AC</option>
+				<option value="Res">Resistance</option>
+				<option value="Fres">Resistance, 4-wire</option>
+				<option value="Cap">Capacitance</option>
+				<option value="Freq">Frequency</option>
+				<option value="Per">Period</option>
+				<option value="Duty">Duty cycle</option>
+				<option value="Diod">Diode</option>
+				<option value="Cont">Continuity</option>
+				<option value="Temp">Temperature</option>
+			</select>
+		</div>
+		<div class="row">
+			<span>Reading</span>
+			<label><input type="checkbox" data-setting="showReading" checked /> Show the live value</label>
+		</div>
+		<div class="row">
+			<label for="port">Port (all keys)</label>
+			<input id="port" type="number" min="1024" max="65535" value="9750" data-global="port" />
+		</div>
+		<p>In RustyMeter, open Menu → OBS / Stream Deck. Tick “Serve the OBS overlay and WebSocket” and “Allow mode changes”. The port must match the one there.</p>
+	</body>
+</html>

@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="en">
+	<head>
+		<meta charset="utf-8" />
+		<title>Next Mode</title>
+		<link rel="stylesheet" href="inspector.css" />
+		<script src="inspector.js"></script>
+	</head>
+	<body>
+		<div class="row">
+			<span>Step through</span>
+			<div class="modes">
+				<label><input type="checkbox" data-list="modes" value="Vdc" /> Voltage DC</label>
+				<label><input type="checkbox" data-list="modes" value="Vac" /> Voltage AC</label>
+				<label><input type="checkbox" data-list="modes" value="Adc" /> Current DC</label>
+				<label><input type="checkbox" data-list="modes" value="Aac" /> Current AC</label>
+				<label><input type="checkbox" data-list="modes" value="Res" /> Resistance</label>
+				<label><input type="checkbox" data-list="modes" value="Fres" /> Resistance, 4-wire</label>
+				<label><input type="checkbox" data-list="modes" value="Cap" /> Capacitance</label>
+				<label><input type="checkbox" data-list="modes" value="Freq" /> Frequency</label>
+				<label><input type="checkbox" data-list="modes" value="Per" /> Period</label>
+				<label><input type="checkbox" data-list="modes" value="Duty" /> Duty cycle</label>
+				<label><input type="checkbox" data-list="modes" value="Diod" /> Diode</label>
+				<label><input type="checkbox" data-list="modes" value="Cont" /> Continuity</label>
+				<label><input type="checkbox" data-list="modes" value="Temp" /> Temperature</label>
+			</div>
+		</div>
+		<p style="margin: 0 0 12px">Leave all unticked to step through every mode the meter has.</p>
+		<div class="row">
+			<span>Reading</span>
+			<label><input type="checkbox" data-setting="showReading" checked /> Show the live value</label>
+		</div>
+		<div class="row">
+			<label for="port">Port (all keys)</label>
+			<input id="port" type="number" min="1024" max="65535" value="9750" data-global="port" />
+		</div>
+		<p>In RustyMeter, open Menu → OBS / Stream Deck. Tick “Serve the OBS overlay and WebSocket” and “Allow mode changes”. The port must match the one there.</p>
+	</body>
+</html>

@@ -1,0 +1,25 @@
+{
+  "name": "rustymeter-streamdeck",
+  "version": "1.0.0",
+  "description": "Switch RustyMeter's multimeter mode from a Stream Deck",
+  "scripts": {
+    "build": "node build.mjs",
+    "check": "tsc --noEmit",
+    "test": "npm run build && node --test test/*.test.mjs",
+    "validate": "streamdeck validate com.rustymeter.modes.sdPlugin",
+    "pack": "npm run build && streamdeck pack com.rustymeter.modes.sdPlugin --output dist --force"
+  },
+  "devDependencies": {
+    "@elgato/cli": "^1.10.8",
+    "@elgato/streamdeck": "^3.0.9",
+    "@elgato/utils": "^0.7.2",
+    "@types/node": "^24.19.5",
+    "@types/ws": "^8.18.2",
+    "esbuild": "^0.28.2",
+    "typescript": "^7.1.2",
+    "ws": "^8.23.4"
+  },
+  "type": "module",
+  "license": "MIT",
+  "private": true
+}
