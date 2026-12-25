@@ -1,5 +1,8 @@
 on:
   push:
+    # Temporary: try the builds before the first release.
+    branches:
+      - obs-overlay-and-stream-deck
     tags:
       - "v*"
 
@@ -7,12 +10,8 @@ jobs:
   version:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@master
-        with:
-          lfs: true
-      - run: git fetch --depth=1 origin +refs/tags/*:refs/tags/*
       - run: mkdir -p ./version
-      - run: git describe --tags "$(git rev-list --tags --max-count=1)" > ./version/version
+      - run: echo "$GITHUB_REF_NAME" > ./version/version
       - uses: actions/upload-artifact@master
         with:
           name: version
@@ -250,94 +249,34 @@ jobs:
           path: streamdeck/dist/com.rustymeter.modes.streamDeckPlugin
 
   release:
+    if: startsWith(github.ref, 'refs/tags/')
     needs:
       - build
       - streamdeck
     runs-on: ubuntu-latest
     permissions:
       contents: write
+    env:
+      GH_TOKEN: "${{ secrets.GITHUB_TOKEN }}"
+      GH_REPO: "${{ github.repository }}"
+      TAG: "${{ github.ref_name }}"
+      NAME: "${{ github.event.repository.name }}"
     steps:
-      - uses: actions/checkout@master
-        with:
-          lfs: true
-      - id: get_repository_name
-        run: echo "REPOSITORY_NAME=$(echo "$GITHUB_REPOSITORY" | awk -F / '{print $2}' | sed -e "s/:refs//")" >> $GITHUB_OUTPUT
-        shell: bash
       - uses: actions/download-artifact@master
         with:
-          name: version
-          path: ./version
-      - id: get_version
-        run: echo "VERSION=$(cat ./version/version)" >> $GITHUB_OUTPUT
-        shell: bash
-      - uses: actions/download-artifact@master
-        with:
-          name: ${{ steps.get_repository_name.outputs.REPOSITORY_NAME }}-x86_64-unknown-linux-gnu
-          path: ./${{ steps.get_repository_name.outputs.REPOSITORY_NAME }}-x86_64-unknown-linux-gnu/
-      - uses: actions/download-artifact@master
-        with:
-          name: ${{ steps.get_repository_name.outputs.REPOSITORY_NAME }}-universal-apple-darwin
-          path: ./${{ steps.get_repository_name.outputs.REPOSITORY_NAME }}-universal-apple-darwin/
-      - uses: actions/download-artifact@master
-        with:
-          name: ${{ steps.get_repository_name.outputs.REPOSITORY_NAME }}-x86_64-pc-windows-msvc
-          path: ./${{ steps.get_repository_name.outputs.REPOSITORY_NAME }}-x86_64-pc-windows-msvc/
-      - run: ls -lah ./${{ steps.get_repository_name.outputs.REPOSITORY_NAME }}-universal-apple-darwin/
-      - uses: actions-rs/toolchain@v1
-        with:
-          profile: minimal
-          toolchain: stable
-          override: true
-      - id: create_release
-        uses: actions/create-release@latest
-        env:
-          GITHUB_TOKEN: "${{ secrets.GITHUB_TOKEN }}"
-        with:
-          tag_name: "${{ steps.get_version.outputs.VERSION }}"
-          release_name: "Release ${{ steps.get_version.outputs.VERSION }}"
-          draft: false
-          prerelease: false
-      - uses: actions/upload-release-asset@latest
-        env:
-          GITHUB_TOKEN: "${{ secrets.GITHUB_TOKEN }}"
-        with:
-          upload_url: "${{ steps.create_release.outputs.upload_url }}"
-          asset_path: ./${{ steps.get_repository_name.outputs.REPOSITORY_NAME }}-x86_64-unknown-linux-gnu/target/x86_64-unknown-linux-gnu/release/rusty_meter
-          asset_name: ${{ steps.get_repository_name.outputs.REPOSITORY_NAME }}-x86_64-unknown-linux-gnu
-          asset_content_type: application/octet-stream
-      - uses: actions/upload-release-asset@latest
-        env:
-          GITHUB_TOKEN: "${{ secrets.GITHUB_TOKEN }}"
-        with:
-          upload_url: "${{ steps.create_release.outputs.upload_url }}"
-          asset_path: ./${{ steps.get_repository_name.outputs.REPOSITORY_NAME }}-x86_64-unknown-linux-gnu/RustyMeter-${{ steps.get_version.outputs.VERSION }}-x86_64.AppImage
-          asset_name: ${{ steps.get_repository_name.outputs.REPOSITORY_NAME }}-x86_64.AppImage
-          asset_content_type: application/x-executable
-      - uses: actions/upload-release-asset@latest
-        env:
-          GITHUB_TOKEN: "${{ secrets.GITHUB_TOKEN }}"
-        with:
-          upload_url: "${{ steps.create_release.outputs.upload_url }}"
-          asset_path: ./${{ steps.get_repository_name.outputs.REPOSITORY_NAME }}-universal-apple-darwin/RustyMeter-${{ steps.get_version.outputs.VERSION }}.dmg
-          asset_name: ${{ steps.get_repository_name.outputs.REPOSITORY_NAME }}-universal-apple-darwin.dmg
-          asset_content_type: application/x-diskcopy
-      - uses: actions/upload-release-asset@latest
-        env:
-          GITHUB_TOKEN: "${{ secrets.GITHUB_TOKEN }}"
-        with:
-          upload_url: "${{ steps.create_release.outputs.upload_url }}"
-          asset_path: ./${{ steps.get_repository_name.outputs.REPOSITORY_NAME }}-x86_64-pc-windows-msvc/rusty_meter.exe
-          asset_name: ${{ steps.get_repository_name.outputs.REPOSITORY_NAME }}-x86_64-pc-windows-msvc.exe
-          asset_content_type: application/octet-stream
-      - uses: actions/download-artifact@master
-        with:
-          name: streamdeck-plugin
-          path: ./streamdeck-plugin/
-      - uses: actions/upload-release-asset@latest
-        env:
-          GITHUB_TOKEN: "${{ secrets.GITHUB_TOKEN }}"
-        with:
-          upload_url: "${{ steps.create_release.outputs.upload_url }}"
-          asset_path: ./streamdeck-plugin/com.rustymeter.modes.streamDeckPlugin
-          asset_name: com.rustymeter.modes.streamDeckPlugin
-          asset_content_type: application/octet-stream
+          path: ./artifacts
+      - name: Collect release files
+        run: |
+          mkdir files
+          linux="artifacts/$NAME-x86_64-unknown-linux-gnu"
+          cp "$linux/target/x86_64-unknown-linux-gnu/release/rusty_meter" "files/$NAME-x86_64-unknown-linux-gnu"
+          cp "$linux/RustyMeter-$TAG-x86_64.AppImage" "files/$NAME-x86_64.AppImage"
+          cp "artifacts/$NAME-universal-apple-darwin/RustyMeter-$TAG.dmg" "files/$NAME-universal-apple-darwin.dmg"
+          cp "artifacts/$NAME-x86_64-pc-windows-msvc/rusty_meter.exe" "files/$NAME-x86_64-pc-windows-msvc.exe"
+          cp artifacts/streamdeck-plugin/com.rustymeter.modes.streamDeckPlugin files/
+          ls -lah files
+      # The release already exists when the tag was made on GitHub's release page.
+      - name: Publish
+        run: |
+          gh release view "$TAG" || gh release create "$TAG" --verify-tag --title "Release $TAG"
+          gh release upload "$TAG" files/* --clobber
