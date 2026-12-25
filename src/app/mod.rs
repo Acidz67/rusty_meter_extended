@@ -34,6 +34,8 @@ mod profile_ui;
 mod recording;
 mod serial;
 mod settings;
+#[cfg(not(target_arch = "wasm32"))]
+mod stream;
 mod ui;
 #[cfg(not(target_arch = "wasm32"))]
 mod victor_86bcd_capture_ui;
@@ -369,6 +371,21 @@ pub struct MyApp {
     agent_control: bool,
     #[serde(default = "default_agent_port")]
     agent_port: u16,
+    /// Serve the OBS overlay and WebSocket on 127.0.0.1. Off until enabled.
+    #[serde(default)]
+    stream_listen: bool,
+    /// Lets WebSocket clients such as a Stream Deck change mode, range and rate.
+    #[serde(default)]
+    stream_control: bool,
+    #[serde(default = "default_stream_port")]
+    stream_port: u16,
+    #[serde(default)]
+    overlay: OverlayStyle,
+    /// `connect_on_startup` was set; the first drawn frame connects.
+    #[serde(skip)]
+    connect_pending: bool,
+    #[serde(skip, default = "std::time::Instant::now")]
+    started_at: std::time::Instant,
     /// Settings profile this window saves into. Empty while choosing one.
     #[cfg(not(target_arch = "wasm32"))]
     #[serde(default = "default_profile_name")]
@@ -418,6 +435,47 @@ pub struct MyApp {
     #[cfg(not(target_arch = "wasm32"))]
     #[serde(skip)]
     agent_last_action: String,
+    /// Who sent the command being applied; decides which opt-in it needs.
+    #[cfg(not(target_arch = "wasm32"))]
+    #[serde(skip)]
+    command_origin: agent::CommandOrigin,
+    #[cfg(not(target_arch = "wasm32"))]
+    #[serde(skip)]
+    stream_open: bool,
+    #[cfg(not(target_arch = "wasm32"))]
+    #[serde(skip)]
+    stream_server: stream::StreamServer,
+    #[cfg(not(target_arch = "wasm32"))]
+    #[serde(skip)]
+    stream_error: Option<String>,
+}
+
+/// What the OBS overlay shows. Colors come from the main window's settings.
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq)]
+#[serde(default)]
+pub struct OverlayStyle {
+    pub show_mode: bool,
+    pub show_range: bool,
+    pub show_graph: bool,
+    pub graph_seconds: u32,
+    /// 0 is fully transparent, 1 is solid.
+    pub background_opacity: f32,
+}
+
+impl Default for OverlayStyle {
+    fn default() -> Self {
+        Self {
+            show_mode: true,
+            show_range: true,
+            show_graph: true,
+            graph_seconds: 30,
+            background_opacity: 0.8,
+        }
+    }
+}
+
+fn default_stream_port() -> u16 {
+    crate::agent_proto::DEFAULT_STREAM_PORT
 }
 
 fn default_graph_line_secondary() -> Color32 {
@@ -583,6 +641,12 @@ impl Default for MyApp {
             agent_listen: false,
             agent_control: false,
             agent_port: default_agent_port(),
+            stream_listen: false,
+            stream_control: false,
+            stream_port: default_stream_port(),
+            overlay: OverlayStyle::default(),
+            connect_pending: false,
+            started_at: std::time::Instant::now(),
             #[cfg(not(target_arch = "wasm32"))]
             profile_name: default_profile_name(),
             #[cfg(not(target_arch = "wasm32"))]
@@ -615,6 +679,14 @@ impl Default for MyApp {
             agent_bind_failed_port: None,
             #[cfg(not(target_arch = "wasm32"))]
             agent_last_action: String::new(),
+            #[cfg(not(target_arch = "wasm32"))]
+            command_origin: agent::CommandOrigin::Agent,
+            #[cfg(not(target_arch = "wasm32"))]
+            stream_open: false,
+            #[cfg(not(target_arch = "wasm32"))]
+            stream_server: stream::StreamServer::Idle,
+            #[cfg(not(target_arch = "wasm32"))]
+            stream_error: None,
         }
     }
 }

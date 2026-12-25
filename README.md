@@ -65,6 +65,24 @@ RustyMeter can serve the open window to an MCP client. The agent reads the same 
 
 Tools: `get_session`, `get_reading`, `get_trace`, `get_history`, `get_recording`, `set_mode`, `set_range`, `set_rate`, `set_psu_voltage`, `set_psu_current`, `set_psu_limits`, `set_output`, `run_macro`. `get_trace` matches the graph and clears on a mode change. `get_history` keeps samples across that change. Victor connections stay read-only. The listener is loopback only.
 
+## OBS overlay
+
+RustyMeter can feed a live overlay to OBS. It keeps running while the window is in the background or minimized, so there is no window to capture.
+
+1. **Menu → OBS / Stream Deck**. Turn on **Serve the OBS overlay and WebSocket on 127.0.0.1**. The default port is `9750`.
+2. Click **Save overlay page…**.
+3. In OBS add a **Browser** source, tick **Local file** and pick the saved page. 640 x 300 is a good size; the overlay scales to whatever you set.
+
+The same window chooses whether mode, range and graph are shown, and how solid the background is. Changes appear in OBS at once. Colors follow the settings of the main window. The overlay hides itself while RustyMeter is closed and comes back when it starts. If you change the port, save the page again.
+
+`http://127.0.0.1:9750/` works as a Browser source too, but only when RustyMeter is started before OBS.
+
+## Stream Deck
+
+The plugin in [`streamdeck`](streamdeck) switches meter modes from an Elgato Stream Deck. It uses the same connection as the overlay. Turn on **Allow mode changes** in **Menu → OBS / Stream Deck** as well; it is off by default and separate from agent control. Victor meters stay read-only.
+
+To write your own client, see [docs/stream.md](docs/stream.md).
+
 Eventually, as this is all SCPI based (except the Victor driver), it could also be extended to other meters that have SCPI interfaces.
 Maybe some stuff even works out of the box.
 

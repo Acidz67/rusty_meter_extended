@@ -8,6 +8,8 @@ use serde_json::Value;
 
 pub const DEFAULT_ENDPOINT: &str = "127.0.0.1:9741";
 pub const DEFAULT_PORT: u16 = 9741;
+/// OBS overlay page and WebSocket. Clear of 9741.., which extra windows use.
+pub const DEFAULT_STREAM_PORT: u16 = 9750;
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct LineRequest {

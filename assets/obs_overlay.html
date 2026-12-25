@@ -1,0 +1,158 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>RustyMeter overlay</title>
+<style>
+  html, body { margin: 0; height: 100%; background: transparent; overflow: hidden; }
+  body { font-family: "B612 Mono", ui-monospace, Consolas, monospace; font-weight: bold; }
+  /* Everything is sized from the source's width and height, so it scales in OBS. */
+  #panel {
+    box-sizing: border-box; width: 100vw; height: 100vh; padding: 4vmin 5vmin;
+    display: flex; flex-direction: column; gap: 2vmin;
+    border-radius: 4vmin; color: #0ff; visibility: hidden;
+  }
+  #panel.on { visibility: visible; }
+  #top { display: flex; justify-content: space-between; font-size: 8vmin; opacity: .75; }
+  #top:empty, [hidden] { display: none !important; }
+  #values { flex: 2; min-height: 0; display: flex; flex-direction: column; justify-content: center; }
+  .value { display: flex; justify-content: flex-end; align-items: baseline; gap: .25em; white-space: nowrap; line-height: 1.1; }
+  .unit { font-size: .4em; min-width: 2.6em; }
+  .number { font-variant-numeric: tabular-nums; }
+  #graph { flex: 1; min-height: 0; width: 100%; }
+</style>
+</head>
+<body>
+<div id="panel">
+  <div id="top"><span id="mode"></span><span id="range"></span></div>
+  <div id="values"></div>
+  <canvas id="graph"></canvas>
+</div>
+<script>
+// RustyMeter replaces the next line when it saves this page for a different port.
+const DEFAULT_PORT = 9750;
+const port = location.protocol === "http:" && location.port ? location.port : DEFAULT_PORT;
+const base = `127.0.0.1:${port}`;
+const SAMPLE_MS = 100;
+const $ = id => document.getElementById(id);
+const canvas = $("graph");
+const pen = canvas.getContext("2d");
+let state = null;
+let samples = [];       // {t, v}; v is null for a gap
+let sampleKey = "";
+let fontLoaded = false;
+
+function loadFont() {
+  if (fontLoaded) return;
+  fontLoaded = true;
+  new FontFace("B612 Mono", `url(http://${base}/font.ttf)`, { weight: "bold" }).load()
+    .then(face => { document.fonts.add(face); if (state) showValues(); })
+    .catch(() => { fontLoaded = false; });
+}
+
+function connect() {
+  const ws = new WebSocket(`ws://${base}/ws`);
+  ws.onopen = loadFont;
+  ws.onmessage = event => {
+    const message = JSON.parse(event.data);
+    if (message.type !== "state") return;
+    state = message;
+    render();
+  };
+  // Hide rather than leave an old reading on the stream, then keep trying.
+  ws.onclose = () => {
+    state = null;
+    samples = [];
+    $("panel").className = "";
+    setTimeout(connect, 1000);
+  };
+}
+
+const ohm = text => text.replace(/ohm/i, "Ω");
+
+function render() {
+  const o = state.overlay;
+  $("panel").className = "on";
+  $("panel").style.background = o.background;
+  const color = state.channels[0]?.color ?? "#888888";
+  $("top").style.color = color;
+  $("mode").textContent = !state.connected ? "No meter" : o.show_mode ? ohm(state.mode_label) : "";
+  $("range").textContent =
+    !o.show_range || !state.range ? "" : state.auto_range ? "AUTO" : ohm(state.range);
+  $("top").hidden = !$("mode").textContent && !$("range").textContent;
+  canvas.hidden = !o.show_graph;
+  showValues();
+}
+
+function showValues() {
+  const box = $("values");
+  const channels = state.channels.length
+    ? state.channels
+    : [{ text: "-----", unit: "", color: "#888888" }];
+  while (box.children.length > channels.length) box.lastChild.remove();
+  while (box.children.length < channels.length) {
+    const row = document.createElement("div");
+    row.className = "value";
+    row.append(document.createElement("span"), document.createElement("span"));
+    row.children[0].className = "number";
+    row.children[1].className = "unit";
+    box.append(row);
+  }
+  channels.forEach((channel, i) => {
+    const row = box.children[i];
+    row.style.color = channel.color;
+    row.children[0].textContent = channel.overload ? "OL" : channel.text;
+    row.children[1].textContent = ohm(channel.unit);
+  });
+  // Fixed character budget: digits must not change size as the value moves.
+  const byWidth = box.clientWidth / 7.1;
+  const byHeight = box.clientHeight / channels.length / 1.15;
+  box.style.fontSize = `${Math.min(byWidth, byHeight)}px`;
+}
+
+function sample() {
+  if (!state) return;
+  const now = performance.now();
+  const key = `${state.connected} ${state.is_psu} ${state.mode}`;
+  if (key !== sampleKey) { samples = []; sampleKey = key; }
+  samples.push({ t: now, v: state.channels[0]?.value ?? null });
+  const oldest = now - state.overlay.graph_seconds * 1000;
+  while (samples.length && samples[0].t < oldest) samples.shift();
+  if (state.overlay.show_graph) draw(now, oldest);
+}
+
+function draw(now, oldest) {
+  const w = canvas.width = canvas.clientWidth * devicePixelRatio;
+  const h = canvas.height = canvas.clientHeight * devicePixelRatio;
+  const values = samples.filter(s => s.v !== null).map(s => s.v);
+  if (!values.length || !w || !h) return;
+  let low = Math.min(...values), high = Math.max(...values);
+  // Keep last-digit noise on a steady value from filling the whole graph.
+  const least = Math.max(Math.abs(high), Math.abs(low)) * 0.002 || 1e-9;
+  if (high - low < least) {
+    const middle = (high + low) / 2;
+    low = middle - least / 2;
+    high = middle + least / 2;
+  }
+  const line = Math.max(2, h / 40);
+  const x = t => (t - oldest) / (now - oldest) * w;
+  const y = v => h - line - (v - low) / (high - low) * (h - 2 * line);
+  pen.strokeStyle = state.channels[0]?.color ?? "#888888";
+  pen.lineWidth = line;
+  pen.lineJoin = "round";
+  pen.beginPath();
+  let drawing = false;
+  for (const s of samples) {
+    if (s.v === null) { drawing = false; continue; }
+    if (drawing) pen.lineTo(x(s.t), y(s.v)); else pen.moveTo(x(s.t), y(s.v));
+    drawing = true;
+  }
+  pen.stroke();
+}
+
+addEventListener("resize", () => state && showValues());
+setInterval(sample, SAMPLE_MS);
+connect();
+</script>
+</body>
+</html>

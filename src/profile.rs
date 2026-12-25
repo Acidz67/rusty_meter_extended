@@ -7,7 +7,7 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
-use crate::agent_proto::DEFAULT_PORT;
+use crate::agent_proto::{DEFAULT_PORT, DEFAULT_STREAM_PORT};
 
 pub const DEFAULT_NAME: &str = "Default";
 const DEFAULT_SLUG: &str = "default";
@@ -105,7 +105,13 @@ pub fn used_agent_ports() -> Vec<u16> {
     let Some(root) = data_root() else {
         return Vec::new();
     };
-    used_agent_ports_in(&root)
+    used_ports_in(&root, "agent_port")
+}
+
+pub fn used_stream_ports() -> Vec<u16> {
+    data_root()
+        .map(|root| used_ports_in(&root, "stream_port"))
+        .unwrap_or_default()
 }
 
 /// Persisted app state from the Default profile, if that file can be read.
@@ -116,7 +122,15 @@ pub fn default_profile_app_ron() -> Option<String> {
 }
 
 pub fn next_agent_port(used: &[u16]) -> u16 {
-    let mut port = DEFAULT_PORT;
+    next_port(DEFAULT_PORT, used)
+}
+
+pub fn next_stream_port(used: &[u16]) -> u16 {
+    next_port(DEFAULT_STREAM_PORT, used)
+}
+
+fn next_port(first: u16, used: &[u16]) -> u16 {
+    let mut port = first;
     while used.contains(&port) && port < u16::MAX {
         port += 1;
     }
@@ -356,13 +370,13 @@ fn delete_profile_in(root: &Path, name: &str) -> Result<(), String> {
     Ok(())
 }
 
-fn used_agent_ports_in(root: &Path) -> Vec<u16> {
+fn used_ports_in(root: &Path, key: &str) -> Vec<u16> {
     list_profiles_in(root)
         .into_iter()
         .filter_map(|profile| {
             let slug = slug_for(&profile.name).ok()?;
             let text = fs::read_to_string(root.join(directory_name(&slug)).join("app.ron")).ok()?;
-            agent_port_in_text(&text)
+            port_in_text(&text, key)
         })
         .collect()
 }
@@ -372,8 +386,8 @@ fn app_value_from_storage(text: &str) -> Option<String> {
     kv.get("app").cloned()
 }
 
-fn agent_port_in_text(text: &str) -> Option<u16> {
-    let rest = text.split("agent_port:").nth(1)?;
+fn port_in_text(text: &str, key: &str) -> Option<u16> {
+    let rest = text.split(&format!("{key}:")).nth(1)?;
     let digits: String = rest
         .trim_start()
         .chars()
@@ -427,7 +441,7 @@ mod tests {
         write_new_profile_in(root.path(), "Bench PSU", "agent_port:9741").unwrap();
         let listed = list_profiles_in(root.path());
         assert!(listed.iter().any(|profile| profile.name == "Bench PSU"));
-        assert_eq!(used_agent_ports_in(root.path()), vec![9741]);
+        assert_eq!(used_ports_in(root.path(), "agent_port"), vec![9741]);
         let err = write_new_profile_in(root.path(), "bench psu", "agent_port:1").unwrap_err();
         assert!(err.contains("already exists"));
         delete_profile_in(root.path(), "Bench PSU").unwrap();

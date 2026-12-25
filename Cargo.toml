@@ -49,7 +49,9 @@ ron = "0.12.2"
 # native:
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 env_logger = "0.11.11"
+futures-util = { version = "0.3.34", default-features = false, features = ["sink", "std"] }
 hidapi = "2.6.7"
+tokio-tungstenite = { version = "0.30.0", default-features = false, features = ["handshake"] }
 
 # web:
 [target.'cfg(target_arch = "wasm32")'.dependencies]

@@ -14,6 +14,7 @@ impl super::MyApp {
                 let mut used_ports = profile::used_agent_ports();
                 used_ports.push(self.agent_port);
                 self.agent_port = profile::next_agent_port(&used_ports);
+                self.stream_port = self.free_stream_port();
                 self.profile_notice = notice;
                 ctx.send_viewport_cmd(egui::ViewportCommand::Title("RustyMeter".to_owned()));
             }
@@ -24,6 +25,12 @@ impl super::MyApp {
                 )));
             }
         }
+    }
+
+    fn free_stream_port(&self) -> u16 {
+        let mut used = profile::used_stream_ports();
+        used.push(self.stream_port);
+        profile::next_stream_port(&used)
     }
 
     pub(super) fn show_profile_combo(&mut self, ui: &mut egui::Ui) {
@@ -236,9 +243,12 @@ impl super::MyApp {
         let old_name = std::mem::replace(&mut self.profile_name, name.trim().to_owned());
         let old_port = self.agent_port;
         self.agent_port = port;
+        let old_stream_port = self.stream_port;
+        self.stream_port = self.free_stream_port();
         let exported = ron::ser::to_string(self).map_err(|err| err.to_string());
         self.profile_name = old_name;
         self.agent_port = old_port;
+        self.stream_port = old_stream_port;
         exported
     }
 

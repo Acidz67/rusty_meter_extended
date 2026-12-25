@@ -122,7 +122,17 @@ enum Command {
     RunMacro { name: String },
 }
 
+/// Each origin has its own opt-in, so a Stream Deck can be allowed to switch
+/// modes without also handing control to an agent.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(super) enum CommandOrigin {
+    #[default]
+    Agent,
+    Stream,
+}
+
 pub(super) struct Pending {
+    origin: CommandOrigin,
     command: Command,
     reply: oneshot::Sender<Result<Value, String>>,
 }
@@ -133,7 +143,7 @@ pub(super) struct ShutdownOnDrop {
 }
 
 impl ShutdownOnDrop {
-    fn new(tx: oneshot::Sender<()>) -> Self {
+    pub(super) fn new(tx: oneshot::Sender<()>) -> Self {
         Self { tx: Some(tx) }
     }
 
@@ -310,7 +320,9 @@ impl super::MyApp {
             if pending.reply.is_closed() {
                 continue;
             }
+            self.command_origin = pending.origin;
             let result = self.apply_agent_command(pending.command);
+            self.command_origin = CommandOrigin::Agent;
             self.publish_agent(None);
             let _ = pending.reply.send(result);
         }
@@ -562,8 +574,18 @@ impl super::MyApp {
     }
 
     fn require_write(&self) -> Result<(), String> {
-        if !self.agent_control {
-            return Err("agent control is off. Enable Menu → Agent → Allow agent control.".into());
+        match self.command_origin {
+            CommandOrigin::Agent if !self.agent_control => {
+                return Err(
+                    "agent control is off. Enable Menu → Agent → Allow agent control.".into(),
+                );
+            }
+            CommandOrigin::Stream if !self.stream_control => {
+                return Err(
+                    "control is off. Enable Menu → OBS / Stream Deck → Allow mode changes.".into(),
+                );
+            }
+            _ => {}
         }
         if self.connection_state != ConnectionState::Connected {
             return Err("not connected to an instrument".into());
@@ -697,7 +719,7 @@ impl super::MyApp {
         }
     }
 
-    fn range_label(&self) -> String {
+    pub(super) fn range_label(&self) -> String {
         if let Some(rangecmd) = &self.rangecmd
             && self.curr_range < rangecmd.len()
         {
@@ -946,7 +968,9 @@ async fn handle_socket(
             LineResponse::failure(0, "agent request is too large").to_line()
         }
         Ok(Ok(_)) => match agent_proto::parse_request(&line) {
-            Ok(request) => handle_line(request, &published, &cmd_tx).await.to_line(),
+            Ok(request) => handle_line(request, &published, &cmd_tx, CommandOrigin::Agent)
+                .await
+                .to_line(),
             Err(err) => LineResponse::failure(0, err).to_line(),
         },
         Ok(Err(err)) => LineResponse::failure(0, err.to_string()).to_line(),
@@ -955,10 +979,11 @@ async fn handle_socket(
     Ok(())
 }
 
-async fn handle_line(
+pub(super) async fn handle_line(
     request: LineRequest,
     published: &Arc<RwLock<Published>>,
     cmd_tx: &mpsc::Sender<Pending>,
+    origin: CommandOrigin,
 ) -> LineResponse {
     let limit = clamp_limit(request.limit, default_limit(&request.op));
     let read_result = match request.op.as_str() {
@@ -1008,7 +1033,7 @@ async fn handle_line(
             return LineResponse::failure(request.id, format!("unknown op '{other}'"));
         }
     };
-    match submit_command(published, cmd_tx, command).await {
+    match submit_command(published, cmd_tx, command, origin).await {
         Ok(value) => LineResponse::success(request.id, value),
         Err(err) => LineResponse::failure(request.id, err),
     }
@@ -1048,10 +1073,12 @@ async fn submit_command(
     published: &Arc<RwLock<Published>>,
     cmd_tx: &mpsc::Sender<Pending>,
     command: Command,
+    origin: CommandOrigin,
 ) -> Result<Value, String> {
     let (reply_tx, reply_rx) = oneshot::channel();
     cmd_tx
         .send(Pending {
+            origin,
             command,
             reply: reply_tx,
         })

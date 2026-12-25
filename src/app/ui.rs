@@ -490,6 +490,78 @@ impl super::MyApp {
         });
     }
 
+    /// The value and unit exactly as the main window shows them.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(super) fn display_reading(&self) -> (String, String) {
+        // 86B/C/D only: glass text from segment decode.
+        let lcd_override = if self.connection_type == super::ConnectionType::Victor86bcdSerial
+            && !crate::helpers::is_meter_overload(self.curr_meas, self.metermode)
+            && !self.victor_lcd_display.is_empty()
+        {
+            Some((self.victor_lcd_display.as_str(), self.curr_unit.as_str()))
+        } else {
+            None
+        };
+        // 86B/C/D: lcd_override. HID: no auto-scale.
+        // SCPI: format_measurement(auto_scale).
+        // 86E: ON → SI + magnitude auto; OFF → decoder unit (meter range).
+        let auto_scale = match self.connection_type {
+            super::ConnectionType::Victor86bcdSerial | super::ConnectionType::VictorHid => false,
+            _ => self.auto_scale_units(&self.metermode),
+        };
+        let (formatted_value, mut display_unit) = {
+            let use_meter_unit = self.connection_type == super::ConnectionType::Victor86eSerial
+                && !auto_scale
+                && !self.curr_unit.is_empty()
+                && self.curr_meas.is_finite()
+                && !crate::helpers::is_meter_overload(self.curr_meas, self.metermode);
+
+            if use_meter_unit {
+                // What the meter “sends” as unit for this range.
+                let scaled =
+                    crate::victor_es519xx::si_to_meter_unit(self.curr_meas, &self.curr_unit);
+                let (num, _) = format_measurement(
+                    scaled,
+                    10,
+                    1_000_000.0,
+                    0.000001,
+                    &self.metermode,
+                    false,
+                    None,
+                );
+                (num, self.curr_unit.clone())
+            } else {
+                format_measurement(
+                    self.curr_meas,
+                    10,
+                    1_000_000.0,
+                    0.000001,
+                    &self.metermode,
+                    auto_scale,
+                    lcd_override,
+                )
+            }
+        };
+        // Temp unit from decoder (°C / °F); formatter defaults to °C.
+        if self.metermode == MeterMode::Temp && !self.curr_unit.is_empty() {
+            display_unit = self.curr_unit.clone();
+        }
+        (formatted_value, display_unit)
+    }
+
+    #[cfg(target_arch = "wasm32")]
+    pub(super) fn display_reading(&self) -> (String, String) {
+        format_measurement(
+            self.curr_meas,
+            10,
+            1_000_000.0,
+            0.000001,
+            &self.metermode,
+            self.auto_scale_units(&self.metermode),
+            None,
+        )
+    }
+
     /// Called by the framework to save state before shutdown.
     pub fn save(&mut self, storage: &mut dyn eframe::Storage) {
         // Save recording data if recording is active
@@ -502,11 +574,12 @@ impl super::MyApp {
         eframe::set_value(storage, eframe::APP_KEY, self);
     }
 
-    /// Called each time the UI needs repainting, which may be many times per second.
-    pub fn update(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
-        let is_web = cfg!(target_arch = "wasm32");
-        let mut connect_now = false;
-
+    /// Take in meter data and serve the agent and stream sockets. Draws nothing.
+    ///
+    /// Runs before every frame, and also while the window is minimized or
+    /// covered, when eframe calls no ui at all. Readings, recording and the OBS
+    /// overlay therefore do not depend on the window being on screen.
+    pub fn tick(&mut self, ctx: &egui::Context) {
         #[cfg(not(target_arch = "wasm32"))]
         self.ensure_agent_io();
 
@@ -538,7 +611,7 @@ impl super::MyApp {
             let tabs = vec![PlotTab::Graph, PlotTab::Histogram];
             self.plot_dock_state = DockState::new(tabs);
             if self.connect_on_startup {
-                connect_now = true;
+                self.connect_pending = true;
             }
             self.is_init = true;
         }
@@ -641,7 +714,8 @@ impl super::MyApp {
         }
 
         // Handle graph and histogram updates and recording based on the configured interval
-        let current_time = ui.ctx().input(|i| i.time); // Get current time in seconds
+        // egui's own clock stands still while the window is hidden.
+        let current_time = self.started_at.elapsed().as_secs_f64();
         let graph_interval = self.graph_update_interval_ms as f64 / 1000.0; // Convert ms to seconds
         if current_time - self.last_graph_update >= graph_interval {
             // Skip non-finite samples — histogram binning panics on Inf/NaN.
@@ -667,7 +741,24 @@ impl super::MyApp {
         }
 
         #[cfg(not(target_arch = "wasm32"))]
-        self.poll_agent(ui.ctx());
+        self.poll_agent(ctx);
+        #[cfg(not(target_arch = "wasm32"))]
+        self.poll_stream();
+
+        ctx.request_repaint_after(self.tick_interval());
+    }
+
+    fn tick_interval(&self) -> std::time::Duration {
+        std::time::Duration::from_millis(std::cmp::min(
+            self.graph_update_interval_ms,
+            self.poll_interval_ms,
+        ))
+    }
+
+    /// Called each time the UI needs repainting, which may be many times per second.
+    pub fn update(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
+        let is_web = cfg!(target_arch = "wasm32");
+        let connect_now = std::mem::take(&mut self.connect_pending);
 
         egui::Panel::top("top_panel").show(ui, |ui| {
             egui::MenuBar::new().ui(ui, |ui| {
@@ -688,6 +779,10 @@ impl super::MyApp {
                     #[cfg(not(target_arch = "wasm32"))]
                     if ui.button("Agent").clicked() {
                         self.agent_open = true;
+                    }
+                    #[cfg(not(target_arch = "wasm32"))]
+                    if ui.button("OBS / Stream Deck").clicked() {
+                        self.stream_open = true;
                     }
                     if !is_web && ui.button("Quit").clicked() {
                         self.disconnect(); // Use disconnect method instead of partial cleanup
@@ -832,7 +927,6 @@ impl super::MyApp {
                     match self.connection_state {
                         super::ConnectionState::Disconnected => {
                             if ui.button("Connect").clicked() || connect_now {
-                                connect_now = false;
                                 self.connection_state = super::ConnectionState::Connecting;
                                 self.connection_error = None;
 
@@ -1037,89 +1131,7 @@ impl super::MyApp {
                             Vec2 { x: 400.0, y: 300.0 },
                             egui::Layout::top_down(egui::Align::RIGHT).with_cross_justify(false),
                             |ui| {
-                                #[cfg(not(target_arch = "wasm32"))]
-                                let (formatted_value, display_unit) = {
-                                    // 86B/C/D only: glass text from segment decode.
-                                    let lcd_override = if self.connection_type
-                                        == super::ConnectionType::Victor86bcdSerial
-                                        && !crate::helpers::is_meter_overload(
-                                            self.curr_meas,
-                                            self.metermode,
-                                        )
-                                        && !self.victor_lcd_display.is_empty()
-                                    {
-                                        Some((
-                                            self.victor_lcd_display.as_str(),
-                                            self.curr_unit.as_str(),
-                                        ))
-                                    } else {
-                                        None
-                                    };
-                                    // 86B/C/D: lcd_override. HID: no auto-scale.
-                                    // SCPI: format_measurement(auto_scale).
-                                    // 86E: ON → SI + magnitude auto; OFF → decoder unit (meter range).
-                                    let auto_scale = match self.connection_type {
-                                        super::ConnectionType::Victor86bcdSerial
-                                        | super::ConnectionType::VictorHid => false,
-                                        _ => self.auto_scale_units(&self.metermode),
-                                    };
-                                    let (formatted_value, mut display_unit) = {
-                                        let use_meter_unit = self.connection_type
-                                            == super::ConnectionType::Victor86eSerial
-                                            && !auto_scale
-                                            && !self.curr_unit.is_empty()
-                                            && self.curr_meas.is_finite()
-                                            && !crate::helpers::is_meter_overload(
-                                                self.curr_meas,
-                                                self.metermode,
-                                            );
-
-                                        if use_meter_unit {
-                                            // What the meter “sends” as unit for this range.
-                                            let scaled = crate::victor_es519xx::si_to_meter_unit(
-                                                self.curr_meas,
-                                                &self.curr_unit,
-                                            );
-                                            let (num, _) = format_measurement(
-                                                scaled,
-                                                10,
-                                                1_000_000.0,
-                                                0.000001,
-                                                &self.metermode,
-                                                false,
-                                                None,
-                                            );
-                                            (num, self.curr_unit.clone())
-                                        } else {
-                                            format_measurement(
-                                                self.curr_meas,
-                                                10,
-                                                1_000_000.0,
-                                                0.000001,
-                                                &self.metermode,
-                                                auto_scale,
-                                                lcd_override,
-                                            )
-                                        }
-                                    };
-                                    // Temp unit from decoder (°C / °F); formatter defaults to °C.
-                                    if self.metermode == MeterMode::Temp
-                                        && !self.curr_unit.is_empty()
-                                    {
-                                        display_unit = self.curr_unit.clone();
-                                    }
-                                    (formatted_value, display_unit)
-                                };
-                                #[cfg(target_arch = "wasm32")]
-                                let (formatted_value, display_unit) = format_measurement(
-                                    self.curr_meas,
-                                    10,
-                                    1_000_000.0,
-                                    0.000001,
-                                    &self.metermode,
-                                    self.auto_scale_units(&self.metermode),
-                                    None,
-                                );
+                                let (formatted_value, display_unit) = self.display_reading();
                                 ui.label(
                                     egui::RichText::new(formatted_value)
                                         .color(self.measurement_font_color)
@@ -1359,15 +1371,10 @@ impl super::MyApp {
             self.show_profile_manage(ui.ctx());
             #[cfg(not(target_arch = "wasm32"))]
             self.show_agent_window(ui.ctx());
+            #[cfg(not(target_arch = "wasm32"))]
+            self.show_stream_window(ui.ctx());
             self.show_macros(ui.ctx());
             self.show_recording_window(ui);
-
-            // ensure repaint based on update intervals
-            ui.ctx()
-                .request_repaint_after(std::time::Duration::from_millis(std::cmp::min(
-                    self.graph_update_interval_ms,
-                    self.poll_interval_ms,
-                )));
         });
     }
 }
@@ -1375,6 +1382,10 @@ impl super::MyApp {
 impl eframe::App for super::MyApp {
     fn save(&mut self, storage: &mut dyn eframe::Storage) {
         self.save(storage);
+    }
+
+    fn logic(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+        self.tick(ctx);
     }
 
     fn ui(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {

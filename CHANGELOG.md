@@ -1,5 +1,18 @@
 # CHANGELOG
 
+## Unreleased
+
+Live overlay for OBS. Menu → OBS / Stream Deck serves a page and a WebSocket on
+`127.0.0.1:9750`, off by default. The page shows the reading, mode, range and a
+graph, or V/I/P for a power supply.
+
+Stream Deck plugin in `streamdeck/` that switches meter modes over the same
+WebSocket. Needs the separate "Allow mode changes" switch.
+
+Readings, recording and agent commands keep going while the window is minimized
+or covered. They used to be handled while drawing, which stops when the window
+is hidden.
+
 ## 0.9.0
 
 An agent can read the live value, the on-screen trace, a history that survives
