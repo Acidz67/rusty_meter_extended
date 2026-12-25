@@ -1,8 +1,5 @@
 on:
   push:
-    # Temporary: try the builds before the first release.
-    branches:
-      - obs-overlay-and-stream-deck
     tags:
       - "v*"
 
