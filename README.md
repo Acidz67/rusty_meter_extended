@@ -79,7 +79,7 @@ The same window chooses whether mode, range and graph are shown, and how solid t
 
 ## Stream Deck
 
-The plugin in [`streamdeck`](streamdeck) switches meter modes from an Elgato Stream Deck. It uses the same connection as the overlay. Turn on **Allow mode changes** in **Menu → OBS / Stream Deck** as well; it is off by default and separate from agent control. Victor meters stay read-only.
+The plugin in [`streamdeck`](streamdeck) switches meter modes from an Elgato Stream Deck. Its installer, `com.rustymeter.modes.streamDeckPlugin`, is attached to each release. It uses the same connection as the overlay. Turn on **Allow mode changes** in **Menu → OBS / Stream Deck** as well; it is off by default and separate from agent control. Victor meters stay read-only.
 
 To write your own client, see [docs/stream.md](docs/stream.md).
 

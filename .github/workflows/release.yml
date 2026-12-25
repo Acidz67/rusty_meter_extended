@@ -230,10 +230,32 @@ jobs:
             ${{ matrix.target == 'universal-apple-darwin' && format('RustyMeter-{0}.dmg', steps.get_version.outputs.VERSION) || matrix.target == 'x86_64-unknown-linux-gnu' && format('RustyMeter-{0}-x86_64.AppImage', steps.get_version.outputs.VERSION) || format('./target/{1}release/rusty_meter{0}', matrix.suffix, matrix.use_docker && 'x86_64-unknown-linux-gnu/' || '') }}
             ${{ matrix.target == 'x86_64-unknown-linux-gnu' && './target/x86_64-unknown-linux-gnu/release/rusty_meter' || '' }}
 
+  streamdeck:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: streamdeck
+    steps:
+      - uses: actions/checkout@master
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: npm ci
+      - run: npm run check
+      - run: npm test
+      - run: npm run pack
+      - uses: actions/upload-artifact@master
+        with:
+          name: streamdeck-plugin
+          path: streamdeck/dist/com.rustymeter.modes.streamDeckPlugin
+
   release:
     needs:
       - build
+      - streamdeck
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
     steps:
       - uses: actions/checkout@master
         with:
@@ -306,4 +328,16 @@ jobs:
           upload_url: "${{ steps.create_release.outputs.upload_url }}"
           asset_path: ./${{ steps.get_repository_name.outputs.REPOSITORY_NAME }}-x86_64-pc-windows-msvc/rusty_meter.exe
           asset_name: ${{ steps.get_repository_name.outputs.REPOSITORY_NAME }}-x86_64-pc-windows-msvc.exe
+          asset_content_type: application/octet-stream
+      - uses: actions/download-artifact@master
+        with:
+          name: streamdeck-plugin
+          path: ./streamdeck-plugin/
+      - uses: actions/upload-release-asset@latest
+        env:
+          GITHUB_TOKEN: "${{ secrets.GITHUB_TOKEN }}"
+        with:
+          upload_url: "${{ steps.create_release.outputs.upload_url }}"
+          asset_path: ./streamdeck-plugin/com.rustymeter.modes.streamDeckPlugin
+          asset_name: com.rustymeter.modes.streamDeckPlugin
           asset_content_type: application/octet-stream

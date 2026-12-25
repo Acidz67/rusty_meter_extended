@@ -1,6 +1,6 @@
 # CHANGELOG
 
-## Unreleased
+## 0.10.0
 
 Live overlay for OBS. Menu → OBS / Stream Deck serves a page and a WebSocket on
 `127.0.0.1:9750`, off by default. The page shows the reading, mode, range and a
